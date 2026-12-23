@@ -38,6 +38,17 @@ Serverless hosts have no persistent disk, so set `STORAGE_DRIVER=cloudinary` in 
 
 **Request size limit:** Vercel limits request bodies to 4.5 MB. Uploads are capped by `UPLOAD_MAX_IMAGE_MB` / `UPLOAD_MAX_DOCUMENT_MB` (default 4 MB) and large phone photos are downscaled in the browser before upload. Split very large PDFs, or use the CSV/Excel import for results.
 
+## 3b. Netlify (alternative)
+
+`netlify.toml` is included (build command `npm run build:deploy`, Node 22). Netlify deploys Next.js 16 through its OpenNext adapter automatically.
+
+1. Import the repository in Netlify.
+2. In **Site configuration → Environment variables**, add the same variables as for Vercel, each with scopes **Builds** and **Functions**, plus:
+   `CLIENT_IP_HEADER = x-nf-client-connection-ip` (required for correct per-visitor rate limiting on Netlify).
+3. Netlify functions do not "sleep", but an idle function has a short cold start. Synchronous functions have a ~6 MB request limit (≈4.5 MB for binary uploads — the 4 MB upload limit fits) and a short default timeout (10 s on most plans). **Import large result or student files in batches of about 150–200 rows.**
+4. Choose the database region close to the functions' region (see the Netlify site's *Functions → Region* setting).
+5. After the first deploy, publish a test notice in the admin and confirm it appears on the public notice board within seconds, then unpublish it. This verifies cache invalidation on the platform.
+
 ## 4. First Super Admin (secure provisioning)
 
 There is no sign-up page or endpoint. Provision the first account from a trusted machine with access to the production database:

@@ -19,6 +19,7 @@ All variables are validated at start-up (`src/lib/env.ts`); an invalid configura
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | no | — | Cloudflare Turnstile site key. When set, the widget appears on the result search, contact and admission forms. |
 | `TURNSTILE_SECRET_KEY` | with site key | — | Turnstile secret, verified server-side. |
 | `TRUSTED_PROXY_COUNT` | no | `1` | Number of trusted proxies appending to `X-Forwarded-For` (Vercel: 1). |
+| `CLIENT_IP_HEADER` | Netlify | — | Header set by the hosting platform with the real client IP. **Netlify: `x-nf-client-connection-ip`.** Leave empty on Vercel and self-hosted setups (a client could spoof it there). |
 | `TEST_DATABASE_URL` | tests only | local `madrasa_test` | Separate database for automated tests. Never point it at real data. |
 
 Provisioning-only (never stored in `.env` on servers):

@@ -1,0 +1,12 @@
+# Netlify deployment. The Next.js runtime (OpenNext adapter) is applied automatically.
+#
+# Set every runtime variable (DATABASE_URL, APP_SECRET, Cloudinary keys, …) in
+# Site configuration → Environment variables, with scopes "Builds" AND "Functions".
+# On Netlify also add:  CLIENT_IP_HEADER = x-nf-client-connection-ip
+# (variables defined in this file are only visible during the build).
+[build]
+  command = "npm run build:deploy"   # generate client, run migrations + idempotent seed, then next build
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"

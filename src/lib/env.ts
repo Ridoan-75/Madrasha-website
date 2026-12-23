@@ -21,6 +21,12 @@ const schema = z.object({
   TURNSTILE_SECRET_KEY: z.string().default(""),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().default(""),
   TRUSTED_PROXY_COUNT: z.coerce.number().int().min(0).max(5).default(1),
+  CLIENT_IP_HEADER: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]*$/, "CLIENT_IP_HEADER must be a header name")
+    .default(""),
 });
 
 export type Env = z.infer<typeof schema>;

@@ -4,11 +4,20 @@ import { env } from "@/lib/env";
 import { hmacHex } from "./crypto";
 
 /**
- * Resolve the client IP from proxy headers. With TRUSTED_PROXY_COUNT=1 (Vercel,
- * a single nginx) we take the right-most address added by our own proxy, which
- * a client cannot spoof by sending its own X-Forwarded-For header.
+ * Resolve the client IP from proxy headers.
+ * • CLIENT_IP_HEADER names a header the hosting platform sets itself and
+ *   overwrites on every request (Netlify: x-nf-client-connection-ip). Use it
+ *   only on such platforms, otherwise clients could spoof it.
+ * • Otherwise, with TRUSTED_PROXY_COUNT=1 (Vercel, a single nginx) we take the
+ *   right-most X-Forwarded-For address added by our own proxy, which a client
+ *   cannot spoof by sending its own X-Forwarded-For header.
  */
 export function clientIpFrom(h: Headers): string {
+  const platformHeader = env().CLIENT_IP_HEADER;
+  if (platformHeader) {
+    const value = h.get(platformHeader)?.split(",")[0]?.trim();
+    if (value) return value;
+  }
   const trusted = env().TRUSTED_PROXY_COUNT;
   const forwarded = h.get("x-forwarded-for");
   if (forwarded && trusted > 0) {
