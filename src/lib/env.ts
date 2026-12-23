@@ -2,13 +2,50 @@ import "server-only";
 import { z } from "zod";
 
 /**
+ * Normalise the public site address: tolerate pasted quotes, spaces, a missing
+ * "https://" and a trailing slash. When unset, fall back to the URL the
+ * hosting platform provides (Vercel / Netlify), then to localhost.
+ */
+export function normalizeAppUrl(raw: unknown): string {
+  let value = typeof raw === "string" ? raw.trim().replace(/^["']+|["']+$/g, "").trim() : "";
+  if (!value) {
+    const platform = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || process.env.URL;
+    value = platform || "http://localhost:3000";
+  }
+  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+  value = value.replace(/\/+$/, "");
+  // Bangla (IDN) domains are converted to their ASCII/Punycode form, which is
+  // what browsers send and DNS uses (e.g. …বাংলা → …xn--54b7fta0cc).
+  if (!/\s/.test(value)) {
+    try {
+      return new URL(value).origin;
+    } catch {
+      /* left as-is; validation reports it */
+    }
+  }
+  return value;
+}
+
+function isHttpUrl(value: string) {
+  try {
+    const u = new URL(value);
+    return (u.protocol === "https:" || u.protocol === "http:") && Boolean(u.hostname) && !/\s/.test(value);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Server-side environment validation. Importing this module from client code
  * fails the build (server-only), so secrets can never reach browser bundles.
  */
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-  APP_URL: z.url().default("http://localhost:3000"),
+  APP_URL: z.preprocess(
+    normalizeAppUrl,
+    z.string().refine(isHttpUrl, { error: (issue) => `must be the site's full address, e.g. https://www.example.edu.bd (received "${String(issue.input)}")` }),
+  ),
   APP_SECRET: z.string().min(32, "APP_SECRET must be at least 32 characters"),
   STORAGE_DRIVER: z.enum(["local", "cloudinary"]).default("local"),
   LOCAL_STORAGE_DIR: z.string().default("./storage"),
