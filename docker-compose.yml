@@ -1,0 +1,16 @@
+# Optional local PostgreSQL via Docker (alternative to `npm run db:local`).
+# docker compose up -d   →   DATABASE_URL=postgresql://madrasa:madrasa_local_only@localhost:54329/madrasa
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: madrasa
+      POSTGRES_PASSWORD: madrasa_local_only
+      POSTGRES_DB: madrasa
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      - "54329:5432"
+    volumes:
+      - madrasa-db:/var/lib/postgresql/data
+volumes:
+  madrasa-db:

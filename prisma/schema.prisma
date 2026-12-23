@@ -1,0 +1,1638 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Madrasa Platform — PostgreSQL schema
+//
+// Conventions
+// • Bilingual content uses paired columns (xxxBn / xxxEn). Both are non-null
+//   strings defaulting to "" and the application guarantees at least one is
+//   filled. Rendering falls back to the other language when one is empty.
+// • Singletons (institution settings, homepage content, about content) use the
+//   fixed primary key "default".
+// • Soft deletion (deletedAt) is used for people and publishable content.
+// • Large binary files never live in PostgreSQL: MediaAsset stores metadata and
+//   a storage key that points to object storage (Cloudinary) or local disk.
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ═════════════════════════════ Enums ═════════════════════════════
+
+enum Locale {
+  bn
+  en
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum StorageProvider {
+  LOCAL
+  CLOUDINARY
+}
+
+enum MediaVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum MediaKind {
+  IMAGE
+  PDF
+  SPREADSHEET
+  CSV
+  OTHER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum EmployeeType {
+  TEACHER
+  STAFF
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  RESIGNED
+  RETIRED
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  TRANSFERRED
+  DROPPED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  PROMOTED
+  COMPLETED
+  LEFT
+}
+
+enum DayOfWeek {
+  SAT
+  SUN
+  MON
+  TUE
+  WED
+  THU
+  FRI
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum FeeFrequency {
+  ONE_TIME
+  MONTHLY
+  ANNUAL
+  PER_EXAM
+}
+
+enum FeeRecordStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  WAIVED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK
+  MOBILE_BANKING
+  CHEQUE
+  OTHER
+}
+
+enum ExamType {
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  PRE_TEST
+  TEST
+  MODEL_TEST
+  ANNUAL
+  ADMISSION
+  OTHER
+}
+
+enum ExamStatus {
+  DRAFT
+  SCHEDULED
+  ONGOING
+  COMPLETED
+}
+
+enum ResultPublicationStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  WITHHELD
+}
+
+enum ResultOutcome {
+  PASS
+  FAIL
+  ABSENT
+  WITHHELD
+  INCOMPLETE
+}
+
+enum ResultSource {
+  MANUAL
+  CSV
+  EXCEL
+  PDF_TEXT
+  PDF_OCR
+}
+
+enum OverallGradeBasis {
+  GPA
+  PERCENTAGE
+}
+
+enum ImportStatus {
+  NEEDS_REVIEW
+  COMMITTED
+  FAILED
+  CANCELLED
+}
+
+enum ImportRowStatus {
+  VALID
+  WARNING
+  ERROR
+  DUPLICATE
+  SKIPPED
+}
+
+enum DocumentType {
+  SYLLABUS
+  CLASS_ROUTINE
+  EXAM_ROUTINE
+  CURRICULUM
+  ACADEMIC_CALENDAR
+  ADMISSION_FORM
+  PROSPECTUS
+  OTHER
+}
+
+enum CalendarEventType {
+  HOLIDAY
+  EXAM
+  ACADEMIC
+  EVENT
+  OTHER
+}
+
+enum AdmissionStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  DOCUMENTS_REQUIRED
+  ACCEPTED
+  WAITLISTED
+  REJECTED
+  ENROLLED
+  WITHDRAWN
+}
+
+enum DocumentReviewStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ContactStatus {
+  NEW
+  READ
+  REPLIED
+  ARCHIVED
+}
+
+enum CategoryScope {
+  NOTICE
+  NEWS
+  EVENT
+  GALLERY
+}
+
+enum HomeSectionKey {
+  ANNOUNCEMENTS
+  AT_A_GLANCE
+  PRINCIPAL_MESSAGE
+  INTRODUCTION
+  NOTICES
+  ADMISSION
+  ACADEMICS
+  TEACHERS
+  ACHIEVEMENTS
+  GALLERY
+  NEWS_EVENTS
+  CONTACT
+}
+
+enum AnnouncementTone {
+  INFO
+  IMPORTANT
+  URGENT
+}
+
+enum SocialPlatform {
+  FACEBOOK
+  YOUTUBE
+  X
+  INSTAGRAM
+  WHATSAPP
+  TELEGRAM
+  LINKEDIN
+  OTHER
+}
+
+// ═════════════════════ Identity & access control ═════════════════════
+
+model User {
+  id                 String     @id @default(uuid(7))
+  email              String     @unique
+  name               String
+  phone              String?
+  passwordHash       String
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(false)
+  failedLoginCount   Int        @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  passwordChangedAt  DateTime?
+  employeeId         String?    @unique
+  createdById        String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  deletedAt          DateTime?
+
+  employee  Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  createdBy User?        @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  created   User[]       @relation("UserCreatedBy")
+  roles     UserRole[]   @relation("UserRoles")
+  sessions  Session[]
+  auditLogs AuditLog[]
+  uploads   MediaAsset[]
+
+  @@index([status])
+}
+
+model Role {
+  id          String           @id @default(uuid(7))
+  key         String           @unique
+  name        String
+  description String           @default("")
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model Permission {
+  id          String           @id @default(uuid(7))
+  key         String           @unique
+  group       String
+  description String           @default("")
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId       String
+  roleId       String
+  assignedAt   DateTime @default(now())
+  assignedById String?
+  user         User     @relation("UserRoles", fields: [userId], references: [id], onDelete: Cascade)
+  role         Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+/// Server-side sessions. `id` is the SHA-256 hash of the random cookie token,
+/// so a leaked database row cannot be replayed as a cookie.
+model Session {
+  id         String   @id
+  userId     String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  ipHash     String?
+  userAgent  String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Fixed-window rate limit counters shared by every server instance.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid(7))
+  actorId    String?
+  actorName  String?
+  action     String
+  entityType String?
+  entityId   String?
+  summary    String
+  metadata   Json?
+  ipHash     String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([action])
+}
+
+// ═════════════════════════════ Media ═════════════════════════════
+
+model MediaAsset {
+  id           String          @id @default(uuid(7))
+  provider     StorageProvider
+  storageKey   String          @unique
+  visibility   MediaVisibility @default(PUBLIC)
+  kind         MediaKind
+  mimeType     String
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  originalName String
+  checksum     String
+  altBn        String          @default("")
+  altEn        String          @default("")
+  uploadedById String?
+  createdAt    DateTime        @default(now())
+  deletedAt    DateTime?
+  uploadedBy   User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  settingsLogo       InstitutionSettings[]          @relation("SettingsLogo")
+  settingsFavicon    InstitutionSettings[]          @relation("SettingsFavicon")
+  settingsOgImage    InstitutionSettings[]          @relation("SettingsOgImage")
+  settingsPrincipal  InstitutionSettings[]          @relation("SettingsPrincipalPhoto")
+  homeIntroImage     HomeContent[]                  @relation("HomeIntroImage")
+  heroSlides         HeroSlide[]
+  achievements       Achievement[]
+  aboutFounder       AboutContent[]                 @relation("AboutFounderPhoto")
+  committeeMembers   CommitteeMember[]
+  facilities         Facility[]
+  employees          Employee[]
+  students           Student[]
+  noticeAttachments  Notice[]                       @relation("NoticeAttachment")
+  noticeImages       NoticeImage[]
+  newsCovers         NewsPost[]
+  eventCovers        Event[]
+  albumCovers        GalleryAlbum[]                 @relation("AlbumCover")
+  galleryImages      GalleryImage[]
+  academicDocuments  AcademicDocument[]
+  resultImports      ResultImport[]
+  resultDocuments    ResultDocument[]
+  admissionPhotos    AdmissionApplication[]
+  admissionDocuments AdmissionApplicationDocument[]
+  pageSeoImages      PageSeo[]
+
+  @@index([checksum])
+  @@index([kind, createdAt])
+}
+
+// ═════════════════════ Institution & site content ═════════════════════
+
+model InstitutionSettings {
+  id                      String   @id @default("default")
+  nameBn                  String   @default("")
+  nameEn                  String   @default("")
+  shortNameBn             String   @default("")
+  shortNameEn             String   @default("")
+  nameAr                  String   @default("")
+  taglineBn               String   @default("")
+  taglineEn               String   @default("")
+  eiin                    String   @default("")
+  institutionCode         String   @default("")
+  affiliationBn           String   @default("")
+  affiliationEn           String   @default("")
+  establishedYear         Int?
+  addressBn               String   @default("")
+  addressEn               String   @default("")
+  phone                   String   @default("")
+  phoneAlt                String   @default("")
+  email                   String   @default("")
+  website                 String   @default("")
+  officeHoursBn           String   @default("")
+  officeHoursEn           String   @default("")
+  mapLatitude             Float?
+  mapLongitude            Float?
+  logoId                  String?
+  faviconId               String?
+  ogImageId               String?
+  principalNameBn         String   @default("")
+  principalNameEn         String   @default("")
+  principalDesignationBn  String   @default("")
+  principalDesignationEn  String   @default("")
+  principalPhotoId        String?
+  principalMessageTitleBn String   @default("")
+  principalMessageTitleEn String   @default("")
+  principalMessageBn      String   @default("")
+  principalMessageEn      String   @default("")
+  footerAboutBn           String   @default("")
+  footerAboutEn           String   @default("")
+  copyrightBn             String   @default("")
+  copyrightEn             String   @default("")
+  defaultLocale           Locale   @default(bn)
+  seoTitleBn              String   @default("")
+  seoTitleEn              String   @default("")
+  seoDescriptionBn        String   @default("")
+  seoDescriptionEn        String   @default("")
+  seoKeywords             String   @default("")
+  resultSearchEnabled     Boolean  @default(true)
+  admissionFormEnabled    Boolean  @default(false)
+  contactFormEnabled      Boolean  @default(true)
+  showBismillah           Boolean  @default(true)
+  updatedAt               DateTime @updatedAt
+  updatedById             String?
+
+  logo           MediaAsset?  @relation("SettingsLogo", fields: [logoId], references: [id], onDelete: SetNull)
+  favicon        MediaAsset?  @relation("SettingsFavicon", fields: [faviconId], references: [id], onDelete: SetNull)
+  ogImage        MediaAsset?  @relation("SettingsOgImage", fields: [ogImageId], references: [id], onDelete: SetNull)
+  principalPhoto MediaAsset?  @relation("SettingsPrincipalPhoto", fields: [principalPhotoId], references: [id], onDelete: SetNull)
+  socialLinks    SocialLink[]
+}
+
+model SocialLink {
+  id         String              @id @default(uuid(7))
+  settingsId String              @default("default")
+  platform   SocialPlatform
+  url        String
+  label      String              @default("")
+  sortOrder  Int                 @default(0)
+  settings   InstitutionSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+}
+
+/// Per-route SEO overrides for fixed public routes (home, about, notices…).
+model PageSeo {
+  id            String      @id @default(uuid(7))
+  routeKey      String      @unique
+  titleBn       String      @default("")
+  titleEn       String      @default("")
+  descriptionBn String      @default("")
+  descriptionEn String      @default("")
+  ogImageId     String?
+  updatedAt     DateTime    @updatedAt
+  ogImage       MediaAsset? @relation(fields: [ogImageId], references: [id], onDelete: SetNull)
+}
+
+model HomeSection {
+  id         String         @id @default(uuid(7))
+  key        HomeSectionKey @unique
+  isVisible  Boolean        @default(true)
+  sortOrder  Int            @default(0)
+  titleBn    String         @default("")
+  titleEn    String         @default("")
+  subtitleBn String         @default("")
+  subtitleEn String         @default("")
+  itemLimit  Int?
+  updatedAt  DateTime       @updatedAt
+}
+
+model HomeContent {
+  id                      String      @id @default("default")
+  heroEyebrowBn           String      @default("")
+  heroEyebrowEn           String      @default("")
+  heroTitleBn             String      @default("")
+  heroTitleEn             String      @default("")
+  heroSubtitleBn          String      @default("")
+  heroSubtitleEn          String      @default("")
+  heroPrimaryCtaLabelBn   String      @default("")
+  heroPrimaryCtaLabelEn   String      @default("")
+  heroPrimaryCtaHref      String      @default("")
+  heroSecondaryCtaLabelBn String      @default("")
+  heroSecondaryCtaLabelEn String      @default("")
+  heroSecondaryCtaHref    String      @default("")
+  introTitleBn            String      @default("")
+  introTitleEn            String      @default("")
+  introBodyBn             String      @default("")
+  introBodyEn             String      @default("")
+  introImageId            String?
+  admissionTitleBn        String      @default("")
+  admissionTitleEn        String      @default("")
+  admissionBodyBn         String      @default("")
+  admissionBodyEn         String      @default("")
+  updatedAt               DateTime    @updatedAt
+  updatedById             String?
+  introImage              MediaAsset? @relation("HomeIntroImage", fields: [introImageId], references: [id], onDelete: SetNull)
+}
+
+model HeroSlide {
+  id        String     @id @default(uuid(7))
+  imageId   String
+  captionBn String     @default("")
+  captionEn String     @default("")
+  altBn     String     @default("")
+  altEn     String     @default("")
+  sortOrder Int        @default(0)
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  image     MediaAsset @relation(fields: [imageId], references: [id], onDelete: Cascade)
+}
+
+model Announcement {
+  id        String           @id @default(uuid(7))
+  textBn    String           @default("")
+  textEn    String           @default("")
+  href      String           @default("")
+  tone      AnnouncementTone @default(INFO)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  isActive  Boolean          @default(true)
+  sortOrder Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model Achievement {
+  id            String        @id @default(uuid(7))
+  titleBn       String        @default("")
+  titleEn       String        @default("")
+  descriptionBn String        @default("")
+  descriptionEn String        @default("")
+  year          Int?
+  imageId       String?
+  sortOrder     Int           @default(0)
+  status        PublishStatus @default(DRAFT)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  image         MediaAsset?   @relation(fields: [imageId], references: [id], onDelete: SetNull)
+}
+
+model AboutContent {
+  id               String      @id @default("default")
+  historyBn        String      @default("")
+  historyEn        String      @default("")
+  missionBn        String      @default("")
+  missionEn        String      @default("")
+  visionBn         String      @default("")
+  visionEn         String      @default("")
+  objectivesBn     String      @default("")
+  objectivesEn     String      @default("")
+  valuesBn         String      @default("")
+  valuesEn         String      @default("")
+  founderNameBn    String      @default("")
+  founderNameEn    String      @default("")
+  founderTitleBn   String      @default("")
+  founderTitleEn   String      @default("")
+  founderBioBn     String      @default("")
+  founderBioEn     String      @default("")
+  founderPhotoId   String?
+  recognitionBn    String      @default("")
+  recognitionEn    String      @default("")
+  infrastructureBn String      @default("")
+  infrastructureEn String      @default("")
+  updatedAt        DateTime    @updatedAt
+  updatedById      String?
+  founderPhoto     MediaAsset? @relation("AboutFounderPhoto", fields: [founderPhotoId], references: [id], onDelete: SetNull)
+}
+
+model CommitteeMember {
+  id           String      @id @default(uuid(7))
+  nameBn       String      @default("")
+  nameEn       String      @default("")
+  roleBn       String      @default("")
+  roleEn       String      @default("")
+  occupationBn String      @default("")
+  occupationEn String      @default("")
+  phone        String      @default("")
+  showPhone    Boolean     @default(false)
+  photoId      String?
+  sortOrder    Int         @default(0)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  photo        MediaAsset? @relation(fields: [photoId], references: [id], onDelete: SetNull)
+}
+
+model Facility {
+  id            String      @id @default(uuid(7))
+  titleBn       String      @default("")
+  titleEn       String      @default("")
+  descriptionBn String      @default("")
+  descriptionEn String      @default("")
+  imageId       String?
+  sortOrder     Int         @default(0)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  image         MediaAsset? @relation(fields: [imageId], references: [id], onDelete: SetNull)
+}
+
+model SitePage {
+  id               String        @id @default(uuid(7))
+  slug             String        @unique
+  titleBn          String        @default("")
+  titleEn          String        @default("")
+  summaryBn        String        @default("")
+  summaryEn        String        @default("")
+  bodyBn           String        @default("")
+  bodyEn           String        @default("")
+  status           PublishStatus @default(DRAFT)
+  publishedAt      DateTime?
+  showInFooter     Boolean       @default(false)
+  sortOrder        Int           @default(0)
+  seoTitleBn       String        @default("")
+  seoTitleEn       String        @default("")
+  seoDescriptionBn String        @default("")
+  seoDescriptionEn String        @default("")
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  deletedAt        DateTime?
+
+  @@index([status, publishedAt])
+}
+
+model Category {
+  id        String         @id @default(uuid(7))
+  scope     CategoryScope
+  slug      String
+  nameBn    String         @default("")
+  nameEn    String         @default("")
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  notices   Notice[]
+  news      NewsPost[]
+  events    Event[]
+  albums    GalleryAlbum[]
+
+  @@unique([scope, slug])
+}
+
+model Notice {
+  id           String        @id @default(uuid(7))
+  slug         String        @unique
+  titleBn      String        @default("")
+  titleEn      String        @default("")
+  summaryBn    String        @default("")
+  summaryEn    String        @default("")
+  bodyBn       String        @default("")
+  bodyEn       String        @default("")
+  categoryId   String?
+  status       PublishStatus @default(DRAFT)
+  /// Publication time. A PUBLISHED notice with a future value is "scheduled".
+  publishedAt  DateTime?
+  expiresAt    DateTime?
+  isFeatured   Boolean       @default(false)
+  isPinned     Boolean       @default(false)
+  attachmentId String?
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  attachment   MediaAsset?   @relation("NoticeAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
+  images       NoticeImage[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+  @@index([isFeatured])
+}
+
+model NoticeImage {
+  id        String     @id @default(uuid(7))
+  noticeId  String
+  mediaId   String
+  captionBn String     @default("")
+  captionEn String     @default("")
+  sortOrder Int        @default(0)
+  notice    Notice     @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  media     MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([noticeId])
+}
+
+model NewsPost {
+  id           String        @id @default(uuid(7))
+  slug         String        @unique
+  titleBn      String        @default("")
+  titleEn      String        @default("")
+  excerptBn    String        @default("")
+  excerptEn    String        @default("")
+  bodyBn       String        @default("")
+  bodyEn       String        @default("")
+  coverImageId String?
+  categoryId   String?
+  status       PublishStatus @default(DRAFT)
+  publishedAt  DateTime?
+  isFeatured   Boolean       @default(false)
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+  coverImage   MediaAsset?   @relation(fields: [coverImageId], references: [id], onDelete: SetNull)
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([status, publishedAt])
+}
+
+model Event {
+  id            String        @id @default(uuid(7))
+  slug          String        @unique
+  titleBn       String        @default("")
+  titleEn       String        @default("")
+  summaryBn     String        @default("")
+  summaryEn     String        @default("")
+  descriptionBn String        @default("")
+  descriptionEn String        @default("")
+  startsAt      DateTime
+  endsAt        DateTime?
+  isAllDay      Boolean       @default(false)
+  venueBn       String        @default("")
+  venueEn       String        @default("")
+  coverImageId  String?
+  categoryId    String?
+  albumId       String?
+  status        PublishStatus @default(DRAFT)
+  publishedAt   DateTime?
+  isFeatured    Boolean       @default(false)
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  deletedAt     DateTime?
+  coverImage    MediaAsset?   @relation(fields: [coverImageId], references: [id], onDelete: SetNull)
+  category      Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  album         GalleryAlbum? @relation(fields: [albumId], references: [id], onDelete: SetNull)
+
+  @@index([status, startsAt])
+}
+
+model GalleryAlbum {
+  id            String         @id @default(uuid(7))
+  slug          String         @unique
+  titleBn       String         @default("")
+  titleEn       String         @default("")
+  descriptionBn String         @default("")
+  descriptionEn String         @default("")
+  categoryId    String?
+  coverImageId  String?
+  eventDate     DateTime?      @db.Date
+  status        PublishStatus  @default(DRAFT)
+  publishedAt   DateTime?
+  sortOrder     Int            @default(0)
+  createdById   String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  deletedAt     DateTime?
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  coverImage    MediaAsset?    @relation("AlbumCover", fields: [coverImageId], references: [id], onDelete: SetNull)
+  images        GalleryImage[]
+  events        Event[]
+
+  @@index([status, publishedAt])
+}
+
+model GalleryImage {
+  id        String       @id @default(uuid(7))
+  albumId   String
+  mediaId   String
+  captionBn String       @default("")
+  captionEn String       @default("")
+  altBn     String       @default("")
+  altEn     String       @default("")
+  sortOrder Int          @default(0)
+  createdAt DateTime     @default(now())
+  album     GalleryAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  media     MediaAsset   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([albumId, sortOrder])
+}
+
+model ContactMessage {
+  id          String        @id @default(uuid(7))
+  name        String
+  email       String        @default("")
+  phone       String        @default("")
+  subject     String
+  message     String
+  status      ContactStatus @default(NEW)
+  ipHash      String?
+  handledById String?
+  handledAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@index([status, createdAt])
+}
+
+// ═════════════════════ Academic structure ═════════════════════
+
+model AcademicYear {
+  id            String              @id @default(uuid(7))
+  name          String              @unique
+  startsOn      DateTime            @db.Date
+  endsOn        DateTime            @db.Date
+  isCurrent     Boolean             @default(false)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  enrollments   Enrollment[]
+  classSubjects ClassSubject[]
+  routines      ClassRoutine[]
+  calendar      CalendarEvent[]
+  documents     AcademicDocument[]
+  examinations  Examination[]
+  attendance    AttendanceSession[]
+  feeRecords    FeeRecord[]
+  admissions    AdmissionSession[]
+}
+
+model Department {
+  id            String     @id @default(uuid(7))
+  slug          String     @unique
+  nameBn        String     @default("")
+  nameEn        String     @default("")
+  descriptionBn String     @default("")
+  descriptionEn String     @default("")
+  sortOrder     Int        @default(0)
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  classes       Class[]
+  subjects      Subject[]
+  employees     Employee[]
+}
+
+/// Educational programs (e.g. Ebtedayee, Dakhil, Alim, Hifzul Quran).
+model Program {
+  id            String        @id @default(uuid(7))
+  slug          String        @unique
+  nameBn        String        @default("")
+  nameEn        String        @default("")
+  levelBn       String        @default("")
+  levelEn       String        @default("")
+  durationBn    String        @default("")
+  durationEn    String        @default("")
+  descriptionBn String        @default("")
+  descriptionEn String        @default("")
+  sortOrder     Int           @default(0)
+  status        PublishStatus @default(DRAFT)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  classes       Class[]
+}
+
+model Class {
+  id               String                  @id @default(uuid(7))
+  nameBn           String                  @default("")
+  nameEn           String                  @default("")
+  code             String                  @unique
+  level            Int                     @default(0)
+  departmentId     String?
+  programId        String?
+  descriptionBn    String                  @default("")
+  descriptionEn    String                  @default("")
+  isActive         Boolean                 @default(true)
+  showOnWebsite    Boolean                 @default(true)
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  department       Department?             @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  program          Program?                @relation(fields: [programId], references: [id], onDelete: SetNull)
+  sections         Section[]
+  subjects         ClassSubject[]
+  enrollments      Enrollment[]
+  documents        AcademicDocument[]
+  examClasses      ExaminationClass[]
+  admissionClasses AdmissionSessionClass[]
+  applications     AdmissionApplication[]
+
+  @@index([level])
+}
+
+model Section {
+  id          String              @id @default(uuid(7))
+  classId     String
+  name        String
+  capacity    Int?
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  class       Class               @relation(fields: [classId], references: [id], onDelete: Cascade)
+  enrollments Enrollment[]
+  routines    ClassRoutine[]
+  attendance  AttendanceSession[]
+
+  @@unique([classId, name])
+}
+
+model Subject {
+  id            String               @id @default(uuid(7))
+  code          String               @unique
+  nameBn        String               @default("")
+  nameEn        String               @default("")
+  departmentId  String?
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  department    Department?          @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  classSubjects ClassSubject[]
+  routineSlots  RoutineSlot[]
+  examSubjects  ExaminationSubject[]
+}
+
+/// Subject assignment: which subjects a class studies in a year and who teaches.
+model ClassSubject {
+  id             String       @id @default(uuid(7))
+  classId        String
+  subjectId      String
+  academicYearId String
+  teacherId      String?
+  isOptional     Boolean      @default(false)
+  sortOrder      Int          @default(0)
+  class          Class        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subject        Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  teacher        Employee?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+
+  @@unique([classId, subjectId, academicYearId])
+}
+
+model ClassRoutine {
+  id             String        @id @default(uuid(7))
+  academicYearId String
+  sectionId      String
+  status         PublishStatus @default(DRAFT)
+  publishedAt    DateTime?
+  noteBn         String        @default("")
+  noteEn         String        @default("")
+  updatedById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  academicYear   AcademicYear  @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  section        Section       @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  slots          RoutineSlot[]
+
+  @@unique([academicYearId, sectionId])
+}
+
+model RoutineSlot {
+  id        String       @id @default(uuid(7))
+  routineId String
+  day       DayOfWeek
+  startTime String
+  endTime   String
+  subjectId String?
+  teacherId String?
+  labelBn   String       @default("")
+  labelEn   String       @default("")
+  room      String       @default("")
+  routine   ClassRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  subject   Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  teacher   Employee?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+
+  @@index([routineId, day])
+}
+
+model CalendarEvent {
+  id             String            @id @default(uuid(7))
+  academicYearId String?
+  titleBn        String            @default("")
+  titleEn        String            @default("")
+  descriptionBn  String            @default("")
+  descriptionEn  String            @default("")
+  type           CalendarEventType @default(ACADEMIC)
+  startsOn       DateTime          @db.Date
+  endsOn         DateTime?         @db.Date
+  isPublished    Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  academicYear   AcademicYear?     @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+
+  @@index([startsOn])
+}
+
+/// Downloadable academic documents (syllabus, routines, forms, prospectus…).
+model AcademicDocument {
+  id                 String            @id @default(uuid(7))
+  type               DocumentType
+  titleBn            String            @default("")
+  titleEn            String            @default("")
+  descriptionBn      String            @default("")
+  descriptionEn      String            @default("")
+  fileId             String
+  classId            String?
+  academicYearId     String?
+  admissionSessionId String?
+  status             PublishStatus     @default(DRAFT)
+  publishedAt        DateTime?
+  sortOrder          Int               @default(0)
+  createdById        String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  deletedAt          DateTime?
+  file               MediaAsset        @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  class              Class?            @relation(fields: [classId], references: [id], onDelete: SetNull)
+  academicYear       AcademicYear?     @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  admissionSession   AdmissionSession? @relation(fields: [admissionSessionId], references: [id], onDelete: SetNull)
+
+  @@index([type, status])
+}
+
+// ═════════════════════ People ═════════════════════
+
+model Employee {
+  id              String         @id @default(uuid(7))
+  employeeCode    String?        @unique
+  type            EmployeeType   @default(TEACHER)
+  nameBn          String         @default("")
+  nameEn          String         @default("")
+  designationBn   String         @default("")
+  designationEn   String         @default("")
+  departmentId    String?
+  qualificationBn String         @default("")
+  qualificationEn String         @default("")
+  bioBn           String         @default("")
+  bioEn           String         @default("")
+  photoId         String?
+  phone           String         @default("")
+  email           String         @default("")
+  joiningDate     DateTime?      @db.Date
+  status          EmployeeStatus @default(ACTIVE)
+  isPublic        Boolean        @default(true)
+  showPhone       Boolean        @default(false)
+  showEmail       Boolean        @default(false)
+  sortOrder       Int            @default(0)
+  gender          Gender?
+  address         String         @default("")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+  department      Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  photo           MediaAsset?    @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  user            User?
+  classSubjects   ClassSubject[]
+  routineSlots    RoutineSlot[]
+
+  @@index([type, status, isPublic])
+}
+
+model Student {
+  id               String                 @id @default(uuid(7))
+  studentCode      String                 @unique
+  nameBn           String                 @default("")
+  nameEn           String                 @default("")
+  gender           Gender?
+  dateOfBirth      DateTime?              @db.Date
+  birthRegNo       String                 @default("")
+  fatherNameBn     String                 @default("")
+  fatherNameEn     String                 @default("")
+  motherNameBn     String                 @default("")
+  motherNameEn     String                 @default("")
+  bloodGroup       String                 @default("")
+  phone            String                 @default("")
+  email            String                 @default("")
+  presentAddress   String                 @default("")
+  permanentAddress String                 @default("")
+  photoId          String?
+  admissionDate    DateTime?              @db.Date
+  status           StudentStatus          @default(ACTIVE)
+  notes            String                 @default("")
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  deletedAt        DateTime?
+  photo            MediaAsset?            @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  guardians        Guardian[]
+  enrollments      Enrollment[]
+  results          StudentResult[]
+  feeRecords       FeeRecord[]
+  applications     AdmissionApplication[]
+
+  @@index([status])
+  @@index([nameEn])
+}
+
+model Guardian {
+  id         String   @id @default(uuid(7))
+  studentId  String
+  name       String
+  relation   String
+  phone      String   @default("")
+  email      String   @default("")
+  occupation String   @default("")
+  address    String   @default("")
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+}
+
+/// A student's placement for one academic year. Prevents duplicate
+/// registrations within the academic scope.
+model Enrollment {
+  id             String             @id @default(uuid(7))
+  studentId      String
+  academicYearId String
+  classId        String
+  sectionId      String
+  roll           Int
+  registrationNo String?
+  status         EnrollmentStatus   @default(ACTIVE)
+  enrolledOn     DateTime?          @db.Date
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  student        Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  academicYear   AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  class          Class              @relation(fields: [classId], references: [id], onDelete: Restrict)
+  section        Section            @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  attendance     AttendanceRecord[]
+  feeRecords     FeeRecord[]
+
+  @@unique([studentId, academicYearId])
+  @@unique([academicYearId, sectionId, roll])
+  @@unique([academicYearId, registrationNo])
+  @@index([classId, academicYearId])
+}
+
+// ═════════════════════ Attendance ═════════════════════
+
+model AttendanceSession {
+  id             String             @id @default(uuid(7))
+  academicYearId String
+  sectionId      String
+  date           DateTime           @db.Date
+  note           String             @default("")
+  takenById      String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  academicYear   AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  section        Section            @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  records        AttendanceRecord[]
+
+  @@unique([sectionId, date])
+}
+
+model AttendanceRecord {
+  id           String            @id @default(uuid(7))
+  sessionId    String
+  enrollmentId String
+  status       AttendanceStatus
+  note         String            @default("")
+  session      AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  enrollment   Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, enrollmentId])
+  @@index([enrollmentId])
+}
+
+// ═════════════════════ Fees ═════════════════════
+
+model FeeCategory {
+  id            String       @id @default(uuid(7))
+  code          String       @unique
+  nameBn        String       @default("")
+  nameEn        String       @default("")
+  descriptionBn String       @default("")
+  descriptionEn String       @default("")
+  defaultAmount Decimal      @default(0) @db.Decimal(10, 2)
+  frequency     FeeFrequency @default(MONTHLY)
+  isActive      Boolean      @default(true)
+  sortOrder     Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  records       FeeRecord[]
+}
+
+/// An amount a student owes. Its status is derived from verified payments.
+model FeeRecord {
+  id             String          @id @default(uuid(7))
+  studentId      String
+  enrollmentId   String?
+  categoryId     String
+  academicYearId String
+  periodLabel    String
+  amount         Decimal         @db.Decimal(10, 2)
+  discount       Decimal         @default(0) @db.Decimal(10, 2)
+  dueDate        DateTime?       @db.Date
+  status         FeeRecordStatus @default(UNPAID)
+  note           String          @default("")
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  student        Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  enrollment     Enrollment?     @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
+  category       FeeCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  academicYear   AcademicYear    @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  payments       FeePayment[]
+
+  @@unique([studentId, categoryId, academicYearId, periodLabel])
+  @@index([status])
+}
+
+model FeePayment {
+  id           String        @id @default(uuid(7))
+  feeRecordId  String
+  receiptNo    String        @unique
+  amount       Decimal       @db.Decimal(10, 2)
+  paidOn       DateTime      @db.Date
+  method       PaymentMethod @default(CASH)
+  reference    String        @default("")
+  note         String        @default("")
+  receivedById String?
+  createdAt    DateTime      @default(now())
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String        @default("")
+  feeRecord    FeeRecord     @relation(fields: [feeRecordId], references: [id], onDelete: Restrict)
+
+  @@index([feeRecordId])
+  @@index([paidOn])
+}
+
+// ═════════════════════ Examinations & results ═════════════════════
+
+/// Grading rules are configurable because not every madrasa examination uses
+/// identical rules. A scheme must be explicitly verified by an administrator
+/// before results that use it can be published.
+model GradingScheme {
+  id                       String             @id @default(uuid(7))
+  name                     String
+  description              String             @default("")
+  calculatesGpa            Boolean            @default(true)
+  maxGpa                   Decimal?           @db.Decimal(3, 2)
+  /// Grade points above this threshold from an optional (4th) subject are
+  /// added to the GPA total (Bangladesh SSC/Dakhil convention: 2.00).
+  optionalSubjectThreshold Decimal?           @db.Decimal(3, 2)
+  failIfAnySubjectFails    Boolean            @default(true)
+  overallGradeBasis        OverallGradeBasis  @default(GPA)
+  isVerified               Boolean            @default(false)
+  verifiedById             String?
+  verifiedAt               DateTime?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+  bands                    GradeBand[]
+  examClasses              ExaminationClass[]
+}
+
+model GradeBand {
+  id         String        @id @default(uuid(7))
+  schemeId   String
+  label      String
+  labelBn    String        @default("")
+  minPercent Decimal       @db.Decimal(5, 2)
+  point      Decimal?      @db.Decimal(3, 2)
+  isFail     Boolean       @default(false)
+  sortOrder  Int           @default(0)
+  scheme     GradingScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@unique([schemeId, label])
+}
+
+model Examination {
+  id             String             @id @default(uuid(7))
+  nameBn         String             @default("")
+  nameEn         String             @default("")
+  type           ExamType           @default(OTHER)
+  academicYearId String
+  startsOn       DateTime?          @db.Date
+  endsOn         DateTime?          @db.Date
+  status         ExamStatus         @default(DRAFT)
+  descriptionBn  String             @default("")
+  descriptionEn  String             @default("")
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deletedAt      DateTime?
+  academicYear   AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  classes        ExaminationClass[]
+
+  @@index([academicYearId])
+}
+
+/// One examination for one class. Results are published per exam-class.
+model ExaminationClass {
+  id                String                  @id @default(uuid(7))
+  examinationId     String
+  classId           String
+  gradingSchemeId   String?
+  publicationStatus ResultPublicationStatus @default(DRAFT)
+  publishedAt       DateTime?
+  publishedById     String?
+  withheldReason    String                  @default("")
+  resultNoteBn      String                  @default("")
+  resultNoteEn      String                  @default("")
+  showMeritPosition Boolean                 @default(false)
+  showParentNames   Boolean                 @default(true)
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  examination       Examination             @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  class             Class                   @relation(fields: [classId], references: [id], onDelete: Restrict)
+  gradingScheme     GradingScheme?          @relation(fields: [gradingSchemeId], references: [id], onDelete: SetNull)
+  subjects          ExaminationSubject[]
+  results           StudentResult[]
+  imports           ResultImport[]
+  documents         ResultDocument[]
+
+  @@unique([examinationId, classId])
+  @@index([publicationStatus])
+}
+
+model ExaminationSubject {
+  id                 String              @id @default(uuid(7))
+  examinationClassId String
+  subjectId          String?
+  nameBn             String              @default("")
+  nameEn             String              @default("")
+  code               String              @default("")
+  fullMarks          Decimal             @db.Decimal(6, 2)
+  passMarks          Decimal             @db.Decimal(6, 2)
+  isOptional         Boolean             @default(false)
+  includeInGpa       Boolean             @default(true)
+  sortOrder          Int                 @default(0)
+  examDate           DateTime?           @db.Date
+  startTime          String              @default("")
+  endTime            String              @default("")
+  examinationClass   ExaminationClass    @relation(fields: [examinationClassId], references: [id], onDelete: Cascade)
+  subject            Subject?            @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  marks              ResultSubjectMark[]
+
+  @@index([examinationClassId, sortOrder])
+}
+
+model StudentResult {
+  id                 String              @id @default(uuid(7))
+  examinationClassId String
+  studentId          String?
+  /// Normalised (ASCII digits, trimmed, upper-case) roll and registration.
+  roll               String
+  registrationNo     String
+  studentNameBn      String              @default("")
+  studentNameEn      String              @default("")
+  fatherName         String              @default("")
+  motherName         String              @default("")
+  sectionName        String              @default("")
+  totalObtained      Decimal?            @db.Decimal(8, 2)
+  totalFullMarks     Decimal?            @db.Decimal(8, 2)
+  percentage         Decimal?            @db.Decimal(5, 2)
+  gpa                Decimal?            @db.Decimal(3, 2)
+  letterGrade        String              @default("")
+  outcome            ResultOutcome       @default(INCOMPLETE)
+  meritPosition      Int?
+  remarks            String              @default("")
+  source             ResultSource        @default(MANUAL)
+  importId           String?
+  version            Int                 @default(1)
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  examinationClass   ExaminationClass    @relation(fields: [examinationClassId], references: [id], onDelete: Cascade)
+  student            Student?            @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  import             ResultImport?       @relation(fields: [importId], references: [id], onDelete: SetNull)
+  marks              ResultSubjectMark[]
+  revisions          ResultRevision[]
+
+  @@unique([examinationClassId, registrationNo])
+  @@index([examinationClassId, roll])
+}
+
+model ResultSubjectMark {
+  id            String             @id @default(uuid(7))
+  resultId      String
+  examSubjectId String
+  obtained      Decimal?           @db.Decimal(6, 2)
+  isAbsent      Boolean            @default(false)
+  letterGrade   String             @default("")
+  gradePoint    Decimal?           @db.Decimal(3, 2)
+  isPass        Boolean?
+  result        StudentResult      @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  examSubject   ExaminationSubject @relation(fields: [examSubjectId], references: [id], onDelete: Cascade)
+
+  @@unique([resultId, examSubjectId])
+}
+
+/// Immutable history of changes made to a result after creation.
+model ResultRevision {
+  id           String        @id @default(uuid(7))
+  resultId     String
+  version      Int
+  changedById  String?
+  changedBy    String        @default("")
+  reason       String        @default("")
+  wasPublished Boolean       @default(false)
+  before       Json
+  after        Json
+  createdAt    DateTime      @default(now())
+  result       StudentResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+
+  @@index([resultId, version])
+}
+
+model ResultImport {
+  id                 String            @id @default(uuid(7))
+  examinationClassId String
+  source             ResultSource
+  fileId             String?
+  originalFileName   String            @default("")
+  status             ImportStatus      @default(NEEDS_REVIEW)
+  extractionNote     String            @default("")
+  totalRows          Int               @default(0)
+  validRows          Int               @default(0)
+  warningRows        Int               @default(0)
+  errorRows          Int               @default(0)
+  duplicateRows      Int               @default(0)
+  committedRows      Int               @default(0)
+  createdById        String?
+  committedById      String?
+  committedAt        DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  examinationClass   ExaminationClass  @relation(fields: [examinationClassId], references: [id], onDelete: Cascade)
+  file               MediaAsset?       @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  rows               ResultImportRow[]
+  results            StudentResult[]
+
+  @@index([examinationClassId, createdAt])
+}
+
+/// Staging rows for an import. Nothing here is visible publicly; rows become
+/// StudentResult records only after explicit administrator confirmation.
+model ResultImportRow {
+  id         String          @id @default(uuid(7))
+  importId   String
+  rowNumber  Int
+  rawText    String          @default("")
+  data       Json
+  issues     Json
+  status     ImportRowStatus
+  confidence Float?
+  isEdited   Boolean         @default(false)
+  overwrite  Boolean         @default(false)
+  import     ResultImport    @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, rowNumber])
+}
+
+model ResultDocument {
+  id                 String           @id @default(uuid(7))
+  examinationClassId String
+  titleBn            String           @default("")
+  titleEn            String           @default("")
+  fileId             String
+  uploadedById       String?
+  createdAt          DateTime         @default(now())
+  examinationClass   ExaminationClass @relation(fields: [examinationClassId], references: [id], onDelete: Cascade)
+  file               MediaAsset       @relation(fields: [fileId], references: [id], onDelete: Restrict)
+}
+
+// ═════════════════════ Admissions ═════════════════════
+
+model AdmissionSession {
+  id                       String                  @id @default(uuid(7))
+  academicYearId           String?
+  titleBn                  String                  @default("")
+  titleEn                  String                  @default("")
+  summaryBn                String                  @default("")
+  summaryEn                String                  @default("")
+  eligibilityBn            String                  @default("")
+  eligibilityEn            String                  @default("")
+  requiredDocumentsBn      String                  @default("")
+  requiredDocumentsEn      String                  @default("")
+  procedureBn              String                  @default("")
+  procedureEn              String                  @default("")
+  feesBn                   String                  @default("")
+  feesEn                   String                  @default("")
+  applicationOpensAt       DateTime?
+  applicationClosesAt      DateTime?
+  acceptOnlineApplications Boolean                 @default(false)
+  status                   PublishStatus           @default(DRAFT)
+  publishedAt              DateTime?
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt
+  academicYear             AcademicYear?           @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  classes                  AdmissionSessionClass[]
+  dates                    AdmissionDate[]
+  applications             AdmissionApplication[]
+  documents                AcademicDocument[]
+
+  @@index([status, publishedAt])
+}
+
+model AdmissionSessionClass {
+  id        String           @id @default(uuid(7))
+  sessionId String
+  classId   String
+  seats     Int?
+  noteBn    String           @default("")
+  noteEn    String           @default("")
+  session   AdmissionSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  class     Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, classId])
+}
+
+model AdmissionDate {
+  id        String           @id @default(uuid(7))
+  sessionId String
+  labelBn   String           @default("")
+  labelEn   String           @default("")
+  date      DateTime         @db.Date
+  sortOrder Int              @default(0)
+  session   AdmissionSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model AdmissionApplication {
+  id                  String                         @id @default(uuid(7))
+  applicationNo       String                         @unique
+  sessionId           String
+  classId             String
+  applicantNameBn     String                         @default("")
+  applicantNameEn     String                         @default("")
+  dateOfBirth         DateTime                       @db.Date
+  gender              Gender
+  birthRegNo          String                         @default("")
+  fatherName          String
+  motherName          String
+  guardianName        String
+  guardianRelation    String
+  guardianPhone       String
+  guardianEmail       String                         @default("")
+  presentAddress      String
+  previousInstitution String                         @default("")
+  previousClass       String                         @default("")
+  previousResult      String                         @default("")
+  additionalInfo      String                         @default("")
+  photoId             String?
+  status              AdmissionStatus                @default(SUBMITTED)
+  reviewNote          String                         @default("")
+  reviewedById        String?
+  reviewedAt          DateTime?
+  studentId           String?
+  ipHash              String?
+  submittedAt         DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
+  session             AdmissionSession               @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  class               Class                          @relation(fields: [classId], references: [id], onDelete: Restrict)
+  photo               MediaAsset?                    @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  student             Student?                       @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  documents           AdmissionApplicationDocument[]
+
+  @@index([sessionId, status])
+  @@index([submittedAt])
+}
+
+model AdmissionApplicationDocument {
+  id            String               @id @default(uuid(7))
+  applicationId String
+  mediaId       String
+  label         String
+  reviewStatus  DocumentReviewStatus @default(PENDING)
+  reviewNote    String               @default("")
+  application   AdmissionApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  media         MediaAsset           @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId])
+}
