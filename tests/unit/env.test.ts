@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normalizeAppUrl } from "@/lib/env";
+import { isLocalDatabaseUrl, normalizeAppUrl } from "@/lib/env";
 
 describe("APP_URL normalisation", () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -24,5 +24,16 @@ describe("APP_URL normalisation", () => {
     vi.stubEnv("APP_URL", "my madrasa site");
     const { env } = await import("@/lib/env");
     expect(() => env()).toThrow(/APP_URL: must be the site's full address.*received "https:\/\/my madrasa site"/);
+  });
+});
+
+describe("DATABASE_URL validation", () => {
+  it("detects local database hosts", () => {
+    expect(isLocalDatabaseUrl("postgresql://madrasa:madrasa@localhost:54329/madrasa")).toBe(true);
+    expect(isLocalDatabaseUrl("postgresql://madrasa:madrasa@127.0.0.1/madrasa")).toBe(true);
+  });
+
+  it("accepts managed database hosts", () => {
+    expect(isLocalDatabaseUrl("postgresql://user:pass@db.example.com/neondb?sslmode=require")).toBe(false);
   });
 });

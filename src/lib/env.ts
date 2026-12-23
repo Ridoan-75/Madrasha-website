@@ -35,6 +35,15 @@ function isHttpUrl(value: string) {
   }
 }
 
+export function isLocalDatabaseUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "::1";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Server-side environment validation. Importing this module from client code
  * fails the build (server-only), so secrets can never reach browser bundles.
@@ -76,6 +85,9 @@ export function env(): Env {
   if (!parsed.success) {
     const details = parsed.error.issues.map((i) => `  • ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+  if (parsed.data.NODE_ENV === "production" && isLocalDatabaseUrl(parsed.data.DATABASE_URL)) {
+    throw new Error("Invalid environment configuration:\n  • DATABASE_URL: production cannot use a local database");
   }
   const value = parsed.data;
   if (value.STORAGE_DRIVER === "cloudinary") {
