@@ -28,7 +28,7 @@ Serverless hosts have no persistent disk, so set `STORAGE_DRIVER=cloudinary` in 
    ```bash
    node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
    ```
-3. `vercel.json` sets the build command and the function region (`sin1`, Singapore — closest to Bangladesh; create the database in the same region). The build command is:
+3. `vercel.json` sets the build command and function region (`iad1`, Washington, D.C.) to keep server functions close to the current Neon `us-east-2` database. For lower latency to Bangladesh users, place the database in Singapore and set the function region to `sin1` instead. The build command is:
    ```
    prisma generate && prisma migrate deploy && prisma db seed && next build
    ```
