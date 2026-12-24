@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { IntentPrefetchLink } from "@/components/admin/intent-prefetch-link";
 import { activeItem, visibleNav } from "./nav";
 
 export function SidebarNav({ permissions, onNavigate }: { permissions: string[]; onNavigate?: () => void }) {
@@ -19,7 +19,7 @@ export function SidebarNav({ permissions, onNavigate }: { permissions: string[];
               const active = current?.href === item.href;
               return (
                 <li key={item.href}>
-                  <Link
+                  <IntentPrefetchLink
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
@@ -30,7 +30,7 @@ export function SidebarNav({ permissions, onNavigate }: { permissions: string[];
                   >
                     <item.icon className={cn("size-[1.125rem] shrink-0", active ? "text-gold-300" : "text-white/50")} aria-hidden />
                     {item.label}
-                  </Link>
+                  </IntentPrefetchLink>
                 </li>
               );
             })}
