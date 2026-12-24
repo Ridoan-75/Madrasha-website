@@ -121,6 +121,14 @@
   body:lang(en) {
     line-height: 1.6;
   }
+  .admin-fonts {
+    --font-serif: var(--font-source-serif), var(--font-hind), Georgia, serif;
+  }
+  .admin-fonts :lang(bn) {
+    font-family: var(--font-hind), var(--font-inter), ui-sans-serif, sans-serif;
+    font-size: 1.0625rem;
+    line-height: 1.75;
+  }
   h1, h2, h3, h4 {
     text-wrap: balance;
   }

@@ -49,7 +49,7 @@ export default async function Dashboard() {
   return (
     <AdminPage title={`Assalamu alaikum, ${user.name.split(" ")[0]}`} description={`${user.roleNames.join(", ")} · ${formatDateTime(now, "en", { weekday: "long", month: "long" })}`}>
       <div className="space-y-6">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-1 gap-3 xs:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           <StatCard label="Active students" value={students.toLocaleString("en-IN")} icon={Users} href={can(user, ["students.view", "students.manage"]) ? "/admin/students" : undefined} />
           <StatCard label="Teachers" value={teachers} icon={UserSquare2} href={can(user, "staff.manage") ? "/admin/staff?type=TEACHER" : undefined} />
           <StatCard label="Staff" value={staff} icon={UserSquare2} href={can(user, "staff.manage") ? "/admin/staff?type=STAFF" : undefined} />
@@ -70,14 +70,14 @@ export default async function Dashboard() {
         ) : null}
 
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-7">
+          <div className="min-w-0 space-y-6 lg:col-span-7">
             <Panel title="Pending tasks">
               {pending.length ? (
                 <ul className="divide-y divide-sand-100">
                   {pending.map((p) => (
                     <li key={p.label}>
                       <Link href={p.href} className="flex min-h-11 items-center justify-between gap-3 py-2 hover:text-brand-800">
-                        <span>{p.label}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{p.label}</span>
                         <span className="rounded-full bg-gold-100 px-2.5 py-0.5 text-sm font-semibold text-gold-800">{p.count}</span>
                       </Link>
                     </li>
@@ -94,7 +94,7 @@ export default async function Dashboard() {
                     <li key={a.id} className="flex gap-3 text-sm">
                       <span className="mt-1.5 size-2 shrink-0 rounded-full bg-gold-500" aria-hidden />
                       <span className="min-w-0">
-                        <span className="text-sand-900">{a.summary}</span>
+                        <span className="text-sand-900 [overflow-wrap:anywhere]">{a.summary}</span>
                         <span className="block text-xs text-sand-500">{a.actorName ?? "System"} · {formatDateTime(a.createdAt, "en", { month: "short", hour: "numeric", minute: "2-digit" })}</span>
                       </span>
                     </li>
@@ -103,7 +103,7 @@ export default async function Dashboard() {
               </Panel>
             ) : null}
           </div>
-          <div className="space-y-6 lg:col-span-5">
+          <div className="min-w-0 space-y-6 lg:col-span-5">
             {incomplete.length ? (
               <Panel title="Setup checklist" description={`${checklist.length - incomplete.length} of ${checklist.length} done`}>
                 <ul className="space-y-1">

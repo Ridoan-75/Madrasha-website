@@ -15,7 +15,7 @@ export const viewport: Viewport = { themeColor: "#06211a", width: "device-width"
 /** Root layout for the private administration application. */
 export default function AdminRootLayout({ children }: LayoutProps<"/admin">) {
   return (
-    <html lang="en" className={fontVariables}>
+    <html lang="en" className={`${fontVariables} admin-fonts`}>
       <body className="min-h-dvh bg-sand-50 text-[0.9375rem]">
         {children}
         <Toaster position="top-center" richColors closeButton toastOptions={{ duration: 4000 }} />

@@ -41,6 +41,17 @@ test.describe("admin dashboard", () => {
 });
 
 test.describe("mobile admin @mobile-only", () => {
+  test("dashboard cards reflow on a narrow phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await signIn(page, ADMIN);
+    await expectNoHorizontalOverflow(page);
+
+    const firstCard = await page.getByText("Active students").locator("xpath=../..").boundingBox();
+    const secondCard = await page.getByText("Teachers", { exact: true }).locator("xpath=../..").boundingBox();
+    expect(firstCard).not.toBeNull();
+    expect(secondCard?.y).toBeGreaterThan(firstCard?.y ?? 0);
+  });
+
   test("is usable on a phone: drawer navigation, tab bar, no overflow", async ({ page }) => {
     await signIn(page, ADMIN);
     await expectNoHorizontalOverflow(page);
