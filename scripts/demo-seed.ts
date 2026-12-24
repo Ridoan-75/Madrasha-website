@@ -108,7 +108,7 @@ async function wipe() {
     db.noticeImage.deleteMany(), db.notice.deleteMany(), db.newsPost.deleteMany(), db.event.deleteMany(), db.galleryImage.deleteMany(), db.galleryAlbum.deleteMany(),
     db.heroSlide.deleteMany(), db.announcement.deleteMany(), db.achievement.deleteMany(), db.committeeMember.deleteMany(), db.facility.deleteMany(),
     db.sitePage.deleteMany(), db.contactMessage.deleteMany(), db.socialLink.deleteMany(), db.pageSeo.deleteMany(),
-  ]);
+  ], { maxWait: 10_000, timeout: 60_000 });
   await db.institutionSettings.update({ where: { id: "default" }, data: { logoId: null, faviconId: null, ogImageId: null, principalPhotoId: null } });
   await db.homeContent.update({ where: { id: "default" }, data: { introImageId: null } });
   await db.aboutContent.update({ where: { id: "default" }, data: { founderPhotoId: null } });
